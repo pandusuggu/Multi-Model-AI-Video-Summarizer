@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Multimodal Summarizer</title>
+  <link rel="stylesheet" href="/ui/styles.css?v=3" />
+</head>
+<body>
+  <div class="bg-glow bg-glow-1"></div>
+  <div class="bg-glow bg-glow-2"></div>
+
+  <main class="container">
+    <header class="header">
+      <div class="brand">
+        <div class="logo-badge">AI</div>
+        <div>
+          <h1>AI Multimodal Summarizer</h1>
+          <p class="subtitle">Summarize Videos, YouTube URLs, Images, Text Paragraphs &amp; PDF/DOCX Documents</p>
+        </div>
+      </div>
+      <div id="healthBadges" class="health-badges"></div>
+    </header>
+
+    <section class="glass-card input-panel">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-type="video" role="tab">Video File</button>
+        <button class="tab" data-type="youtube" role="tab">YouTube URL</button>
+        <button class="tab" data-type="image" role="tab">Image File</button>
+        <button class="tab" data-type="text" role="tab">Text Paragraph</button>
+        <button class="tab" data-type="document" role="tab">PDF / DOCX File</button>
+      </div>
+
+      <form id="analyzeForm">
+        <!-- Video Upload -->
+        <div class="tab-pane active" id="pane-video">
+          <label class="dropzone" id="videoDropzone">
+            <input type="file" id="videoFile" accept=".mp4,.avi,.mov,.mkv,.webm" hidden />
+            <div class="dropzone-icon">🎬</div>
+            <div class="dropzone-title" id="videoFileLabel">Drag &amp; drop a video here, or click to browse</div>
+            <div class="dropzone-hint">Supports MP4, AVI, MOV, MKV, WEBM</div>
+          </label>
+        </div>
+
+        <!-- YouTube URL -->
+        <div class="tab-pane" id="pane-youtube">
+          <label class="field-label" for="youtubeUrl">YouTube Video Link</label>
+          <input
+            type="url"
+            id="youtubeUrl"
+            class="text-input"
+            placeholder="https://www.youtube.com/watch?v=..."
+          />
+        </div>
+
+        <!-- Text Paragraph -->
+        <div class="tab-pane" id="pane-text">
+          <div class="field-row">
+            <label class="field-label" for="textContent">Paste Text Paragraphs</label>
+            <span id="wordCounter" class="muted-small">0 words</span>
+          </div>
+          <textarea
+            id="textContent"
+            class="text-area"
+            rows="7"
+            placeholder="Paste articles, notes, meeting transcripts, or paragraphs here..."
+          ></textarea>
+        </div>
+
+        <!-- Document Upload -->
+        <div class="tab-pane" id="pane-document">
+          <label class="dropzone" id="docDropzone">
+            <input type="file" id="docFile" accept=".pdf,.docx,.txt,.md" hidden />
+            <div class="dropzone-icon">📄</div>
+            <div class="dropzone-title" id="docFileLabel">Drag &amp; drop a document here, or click to browse</div>
+            <div class="dropzone-hint">Supports PDF, DOCX, TXT, MD</div>
+          </label>
+        </div>
+
+        <!-- Image Upload -->
+        <div class="tab-pane" id="pane-image">
+          <label class="dropzone" id="imageDropzone">
+            <input type="file" id="imageFile" accept=".jpg,.jpeg,.png,.webp,.bmp,.gif" hidden />
+            <div class="dropzone-icon">🖼️</div>
+            <div class="dropzone-title" id="imageFileLabel">Drag &amp; drop an image here, or click to browse</div>
+            <div class="dropzone-hint">Supports JPG, PNG, WEBP, BMP, GIF</div>
+          </label>
+        </div>
+
+        <!-- Frame count selector: visible ONLY for video / youtube -->
+        <div class="frame-control" id="frameControl">
+          <div class="frame-control-header">
+            <label for="frameCount">Keyframes to Extract (Video / YouTube only)</label>
+            <span class="badge" id="frameCountValue">14 frames</span>
+          </div>
+          <input type="range" id="frameCount" min="10" max="20" value="14" />
+          <div class="range-labels">
+            <span>10</span>
+            <span>15</span>
+            <span>20</span>
+          </div>
+        </div>
+
+        <div class="actions-row">
+          <button type="submit" id="analyzeBtn" class="primary-btn">
+            Analyze &amp; Summarize
+          </button>
+        </div>
+      </form>
+
+      <!-- Progress -->
+      <div id="progressBox" class="progress-box hidden">
+        <div class="progress-top">
+          <span id="progressStep">Initializing...</span>
+          <span id="progressPct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div id="errorBox" class="error-box hidden"></div>
+    </section>
+
+    <!-- Results Window -->
+    <section id="resultsSection" class="results-section hidden">
+      <div class="glass-card summary-card">
+        <div class="card-header">
+          <div>
+            <h2 id="resultTitle">Summary Report</h2>
+            <div class="meta-pills" id="metaPills"></div>
+          </div>
+          <div class="card-actions">
+            <button id="copyBtn" class="secondary-btn" type="button">Copy Summary</button>
+            <button id="downloadBtn" class="secondary-btn" type="button">Download .md</button>
+          </div>
+        </div>
+        <div id="summaryContent" class="markdown-body"></div>
+      </div>
+
+      <!-- Keyframes Gallery (rendered ONLY for Video & YouTube) or Image Preview -->
+      <div id="framesCard" class="glass-card frames-card hidden">
+        <div class="card-header">
+          <div>
+            <h2 id="framesTitle">Extracted Keyframes</h2>
+            <p class="subtitle" id="framesSubtitle"></p>
+          </div>
+        </div>
+        <div id="framesGrid" class="frames-grid"></div>
+      </div>
+
+      <!-- Optional Video Insights: Objects & Transcript -->
+      <div id="videoExtrasCard" class="glass-card extras-card hidden">
+        <div id="objectsSection" class="extra-block hidden">
+          <h3>Detected Visual Objects (YOLOv8)</h3>
+          <div id="objectsList" class="chip-list"></div>
+        </div>
+        <div id="transcriptSection" class="extra-block hidden">
+          <h3>Speech Transcript</h3>
+          <pre id="transcriptText" class="transcript-box"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Lightbox Modal for Keyframe Zoom -->
+  <div id="lightbox" class="lightbox hidden">
+    <button id="lightboxClose" class="lightbox-close" type="button">&times;</button>
+    <img id="lightboxImg" src="" alt="Keyframe Preview" />
+    <div id="lightboxCaption" class="lightbox-caption"></div>
+  </div>
+
+  <script src="/ui/app.js?v=3"></script>
+</body>
+</html>

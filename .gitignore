@@ -1,0 +1,23 @@
+# Secrets / environment
+.env
+
+# Generated job outputs (videos, audio, images, keyframes)
+outputs/
+
+# Downloaded ML models & weights
+models/
+*.pt
+
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Tooling / OS caches
+.ruff_cache/
+.pytest_cache/
+.DS_Store
+Thumbs.db
