@@ -30,6 +30,22 @@ def _pick_provider() -> str:
     return "fallback"
 
 
+_VISUALIZATION_GUIDANCE = """Conditional Visuals (ONLY include when genuinely helpful—omit visuals entirely for purely narrative/opinion content without clear structure or numbers):
+- Processes, workflows, algorithms, cause-and-effect, OR hierarchical/educational topic breakdowns -> include a ```mermaid block using `flowchart TD` or `flowchart LR` (prefer `flowchart TD` with clear nodes and `-->` arrows over `mindmap`).
+- Sequential chronological events or interactions -> include a ```mermaid block using `flowchart LR`, `timeline`, or `sequenceDiagram`.
+- Explicit quantitative comparisons, benchmarks, stats, or distributions -> include a ```chartjson block containing ONLY valid JSON in this exact schema:
+  {
+    "type": "bar" | "line" | "pie" | "doughnut",
+    "title": "Descriptive Chart Title",
+    "labels": ["Label 1", "Label 2"],
+    "datasets": [{"label": "Metric Name", "data": [10, 20]}]
+  }
+- Strict Guardrails:
+  1. For `chartjson`, ONLY plot numbers/metrics explicitly present in the source text, transcript, or keyframes; NEVER invent, estimate, or extrapolate numbers.
+  2. For `mermaid`, ALWAYS quote node labels containing parentheses, brackets, or special characters (e.g., A["Step 1 (Init)"]) so Mermaid syntax does not break.
+  3. If the content is purely narrative or conversational with no clear structure or explicit numbers, do NOT include any ```mermaid or ```chartjson blocks."""
+
+
 def _build_video_prompt(
     title: str,
     transcript: str,
@@ -72,6 +88,8 @@ Write the report in Markdown with these sections:
 
 ## Actionable Insights / Conclusion
 (Practical takeaways, next steps, or final conclusion.)
+
+{_VISUALIZATION_GUIDANCE}
 """
 
 
@@ -107,6 +125,8 @@ Write the report in Markdown with these sections:
 
 ## Key Takeaways / Context
 (Notable observations, potential use case, or concluding insights.)
+
+{_VISUALIZATION_GUIDANCE}
 """
 
 
@@ -139,6 +159,8 @@ Write the report in Markdown with these sections:
 
 ## Action Items & Conclusion
 (Key conclusions, recommendations, or open questions.)
+
+{_VISUALIZATION_GUIDANCE}
 """
 
 
@@ -320,6 +342,21 @@ def _local_extractive_fallback(
     if objects_summary:
         obj_str = ", ".join(f"{o['label']} ({o['count']}x)" for o in objects_summary)
         lines.extend(["", "## Detected Visual Objects", f"- {obj_str}"])
+        if len(objects_summary) >= 2:
+            import json
+
+            chart_payload = {
+                "type": "bar",
+                "title": "Detected Visual Object Frequencies",
+                "labels": [o["label"] for o in objects_summary],
+                "datasets": [
+                    {
+                        "label": "Detections",
+                        "data": [o["count"] for o in objects_summary],
+                    }
+                ],
+            }
+            lines.extend(["", "```chartjson", json.dumps(chart_payload, indent=2), "```"])
 
     return "\n".join(lines)
 

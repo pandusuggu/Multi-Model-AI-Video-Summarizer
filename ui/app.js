@@ -4,6 +4,26 @@ let activeType = "video";
 let currentMarkdown = "";
 let currentTitle = "summary";
 let pollTimer = null;
+let activeCharts = [];
+let mermaidInitialized = false;
+
+const CHART_COLORS = [
+  "rgba(99, 102, 241, 0.82)",
+  "rgba(34, 211, 238, 0.82)",
+  "rgba(52, 211, 153, 0.82)",
+  "rgba(251, 191, 36, 0.82)",
+  "rgba(244, 114, 182, 0.82)",
+  "rgba(167, 139, 250, 0.82)",
+];
+
+const CHART_BORDERS = [
+  "#6366f1",
+  "#22d3ee",
+  "#34d399",
+  "#fbbf24",
+  "#f472b6",
+  "#a78bfa",
+];
 
 const tabs = document.querySelectorAll(".tab");
 const panes = document.querySelectorAll(".tab-pane");
@@ -56,34 +76,35 @@ const lightboxImg = document.getElementById("lightboxImg");
 const lightboxCaption = document.getElementById("lightboxCaption");
 const lightboxClose = document.getElementById("lightboxClose");
 
-// Health check
-async function loadHealth() {
-  try {
-    const res = await fetch(`${API_BASE}/api/health`);
-    if (!res.ok) return;
-    const data = await res.json();
-    const container = document.getElementById("healthBadges");
-    const badges = [];
-    badges.push(
-      data.ffmpeg_available
-        ? `<span class="badge ok">FFmpeg Ready</span>`
-        : `<span class="badge warn">FFmpeg Missing</span>`
-    );
-    if (data.gemini_configured) {
-      badges.push(`<span class="badge ok">Gemini Configured</span>`);
-    } else if (data.openai_configured) {
-      badges.push(`<span class="badge ok">OpenAI Configured</span>`);
-    } else if (data.groq_configured) {
-      badges.push(`<span class="badge ok">Groq Configured</span>`);
-    } else {
-      badges.push(`<span class="badge warn">No LLM Key (Local Mode)</span>`);
-    }
-    container.innerHTML = badges.join("");
-  } catch {
-    // Ignore if server not yet reachable
+const themeToggle = document.getElementById("themeToggle");
+const themeIcon = document.getElementById("themeIcon");
+const themeLabel = document.getElementById("themeLabel");
+
+function getCurrentTheme() {
+  return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  localStorage.setItem("theme", theme);
+  if (theme === "light") {
+    themeIcon.textContent = "🌙";
+    themeLabel.textContent = "Dark";
+  } else {
+    themeIcon.textContent = "☀️";
+    themeLabel.textContent = "Light";
+  }
+  mermaidInitialized = false;
+  if (currentMarkdown && !resultsSection.classList.contains("hidden")) {
+    summaryContent.innerHTML = renderMarkdown(currentMarkdown);
+    renderVisualizations(summaryContent);
   }
 }
-loadHealth();
+
+applyTheme(localStorage.getItem("theme") || "dark");
+themeToggle.addEventListener("click", () => {
+  applyTheme(getCurrentTheme() === "dark" ? "light" : "dark");
+});
 
 // Tab switching
 tabs.forEach((tab) => {
@@ -162,43 +183,76 @@ function escapeHtml(str) {
     .replace(/>/g, "&gt;");
 }
 
-// Lightweight Markdown -> HTML renderer
+// Lightweight Markdown -> HTML renderer (supports fenced code blocks for mermaid & chartjson)
 function renderMarkdown(md) {
-  const lines = escapeHtml(md || "").split("\n");
+  const rawLines = (md || "").replace(/\r\n?/g, "\n").split("\n");
   let html = "";
   let inList = false;
+  let inCode = false;
+  let codeLang = "";
+  let codeLines = [];
 
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) {
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim();
+
+    if (trimmed.startsWith("```")) {
+      if (!inCode) {
+        if (inList) {
+          html += "</ul>";
+          inList = false;
+        }
+        inCode = true;
+        codeLang = trimmed.slice(3).trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+        codeLines = [];
+      } else {
+        const cls = codeLang ? ` class="language-${codeLang}"` : "";
+        html += `<pre><code${cls}>${escapeHtml(codeLines.join("\n"))}</code></pre>`;
+        inCode = false;
+        codeLang = "";
+        codeLines = [];
+      }
+      continue;
+    }
+
+    if (inCode) {
+      codeLines.push(rawLine);
+      continue;
+    }
+
+    const escaped = escapeHtml(trimmed);
+    if (!escaped) {
       if (inList) {
         html += "</ul>";
         inList = false;
       }
       continue;
     }
-    if (trimmed.startsWith("### ")) {
+    if (escaped.startsWith("### ")) {
       if (inList) { html += "</ul>"; inList = false; }
-      html += `<h3>${formatInline(trimmed.slice(4))}</h3>`;
-    } else if (trimmed.startsWith("## ")) {
+      html += `<h3>${formatInline(escaped.slice(4))}</h3>`;
+    } else if (escaped.startsWith("## ")) {
       if (inList) { html += "</ul>"; inList = false; }
-      html += `<h2>${formatInline(trimmed.slice(3))}</h2>`;
-    } else if (trimmed.startsWith("# ")) {
+      html += `<h2>${formatInline(escaped.slice(3))}</h2>`;
+    } else if (escaped.startsWith("# ")) {
       if (inList) { html += "</ul>"; inList = false; }
-      html += `<h2>${formatInline(trimmed.slice(2))}</h2>`;
-    } else if (trimmed.startsWith("&gt; ")) {
+      html += `<h2>${formatInline(escaped.slice(2))}</h2>`;
+    } else if (escaped.startsWith("&gt; ")) {
       if (inList) { html += "</ul>"; inList = false; }
-      html += `<blockquote>${formatInline(trimmed.slice(5))}</blockquote>`;
-    } else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+      html += `<blockquote>${formatInline(escaped.slice(5))}</blockquote>`;
+    } else if (escaped.startsWith("- ") || escaped.startsWith("* ")) {
       if (!inList) {
         html += "<ul>";
         inList = true;
       }
-      html += `<li>${formatInline(trimmed.slice(2))}</li>`;
+      html += `<li>${formatInline(escaped.slice(2))}</li>`;
     } else {
       if (inList) { html += "</ul>"; inList = false; }
-      html += `<p>${formatInline(trimmed)}</p>`;
+      html += `<p>${formatInline(escaped)}</p>`;
     }
+  }
+  if (inCode) {
+    const cls = codeLang ? ` class="language-${codeLang}"` : "";
+    html += `<pre><code${cls}>${escapeHtml(codeLines.join("\n"))}</code></pre>`;
   }
   if (inList) html += "</ul>";
   return html;
@@ -208,6 +262,240 @@ function formatInline(text) {
   return text
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/`(.+?)`/g, "<code>$1</code>");
+}
+
+function initMermaidOnce() {
+  if (mermaidInitialized || typeof mermaid === "undefined") return;
+  const isLight = getCurrentTheme() === "light";
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: isLight ? "default" : "dark",
+    securityLevel: "loose",
+    suppressErrors: true,
+    themeVariables: isLight
+      ? {
+          darkMode: false,
+          background: "#f8fafc",
+          mainBkg: "#e0e7ff",
+          nodeBkg: "#e0e7ff",
+          primaryColor: "#e0e7ff",
+          primaryTextColor: "#0f172a",
+          primaryBorderColor: "#4f46e5",
+          lineColor: "#0891b2",
+          secondaryColor: "#cffafe",
+          secondaryTextColor: "#0f172a",
+          tertiaryColor: "#f1f5f9",
+          tertiaryTextColor: "#0f172a",
+          textColor: "#0f172a",
+          nodeTextColor: "#0f172a",
+          edgeLabelBackground: "#f8fafc",
+          fontFamily: "Inter, Segoe UI, system-ui, sans-serif",
+        }
+      : {
+          darkMode: true,
+          background: "#0f172a",
+          mainBkg: "#1e293b",
+          nodeBkg: "#1e293b",
+          primaryColor: "#312e81",
+          primaryTextColor: "#f8fafc",
+          primaryBorderColor: "#818cf8",
+          lineColor: "#38bdf8",
+          secondaryColor: "#0f766e",
+          secondaryTextColor: "#f8fafc",
+          tertiaryColor: "#1e293b",
+          tertiaryTextColor: "#f8fafc",
+          textColor: "#f8fafc",
+          nodeTextColor: "#f8fafc",
+          edgeLabelBackground: "#0f172a",
+          cScale0: "#3730a3",
+          cScale1: "#0e7490",
+          cScale2: "#047857",
+          cScale3: "#b45309",
+          cScale4: "#7e22ce",
+          cScale5: "#be123c",
+          cScale6: "#1d4ed8",
+          cScale7: "#0f766e",
+          cScaleLabel0: "#f8fafc",
+          cScaleLabel1: "#f8fafc",
+          cScaleLabel2: "#f8fafc",
+          cScaleLabel3: "#f8fafc",
+          cScaleLabel4: "#f8fafc",
+          cScaleLabel5: "#f8fafc",
+          cScaleLabel6: "#f8fafc",
+          cScaleLabel7: "#f8fafc",
+          fontFamily: "Inter, Segoe UI, system-ui, sans-serif",
+        },
+  });
+  mermaidInitialized = true;
+}
+
+function createVizCard(titleText, downloadLabel, onDownload) {
+  const card = document.createElement("div");
+  card.className = "viz-card";
+
+  const header = document.createElement("div");
+  header.className = "viz-header";
+
+  const titleEl = document.createElement("span");
+  titleEl.className = "viz-title";
+  titleEl.textContent = titleText;
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "secondary-btn viz-download-btn";
+  btn.textContent = downloadLabel;
+  btn.addEventListener("click", onDownload);
+
+  header.appendChild(titleEl);
+  header.appendChild(btn);
+  card.appendChild(header);
+  return card;
+}
+
+function triggerDownload(url, filename) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+}
+
+async function renderVisualizations(container) {
+  activeCharts.forEach((ch) => {
+    try { ch.destroy(); } catch { /* ignore */ }
+  });
+  activeCharts = [];
+
+  // 1. Render Mermaid diagrams
+  const mermaidBlocks = container.querySelectorAll("pre > code.language-mermaid");
+  if (mermaidBlocks.length > 0 && typeof mermaid !== "undefined") {
+    initMermaidOnce();
+    let idx = 0;
+    for (const codeEl of mermaidBlocks) {
+      idx += 1;
+      const preEl = codeEl.parentElement;
+      const rawCode = (codeEl.textContent || "").trim();
+      if (!rawCode) continue;
+
+      const renderId = `mermaid-svg-${Date.now()}-${idx}`;
+      try {
+        if (typeof mermaid.parse === "function") {
+          await mermaid.parse(rawCode);
+        }
+        const { svg } = await mermaid.render(renderId, rawCode);
+        const body = document.createElement("div");
+        body.className = "mermaid-container";
+        body.innerHTML = svg;
+
+        const card = createVizCard("Diagram", "Download SVG", () => {
+          const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+          const blobUrl = URL.createObjectURL(blob);
+          triggerDownload(blobUrl, `diagram_${idx}.svg`);
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+        });
+        card.appendChild(body);
+        preEl.replaceWith(card);
+      } catch (err) {
+        const stray = document.getElementById(`d${renderId}`) || document.getElementById(renderId);
+        if (stray) stray.remove();
+        console.warn("Mermaid render failed; keeping raw code fallback:", err);
+        preEl.classList.add("viz-fallback-code");
+      }
+    }
+  }
+
+  // 2. Render Chart.js charts
+  const chartBlocks = container.querySelectorAll("pre > code.language-chartjson");
+  if (chartBlocks.length > 0 && typeof Chart !== "undefined") {
+    let idx = 0;
+    for (const codeEl of chartBlocks) {
+      idx += 1;
+      const preEl = codeEl.parentElement;
+      const rawJson = (codeEl.textContent || "").trim();
+      if (!rawJson) continue;
+
+      try {
+        const spec = JSON.parse(rawJson);
+        const allowedTypes = new Set(["bar", "line", "pie", "doughnut"]);
+        if (
+          !spec ||
+          !allowedTypes.has(spec.type) ||
+          !Array.isArray(spec.labels) ||
+          !Array.isArray(spec.datasets) ||
+          spec.datasets.length === 0
+        ) {
+          throw new Error("Invalid chartjson schema");
+        }
+
+        const isCircular = spec.type === "pie" || spec.type === "doughnut";
+        const datasets = spec.datasets.map((ds, dsIdx) => {
+          const color = CHART_COLORS[dsIdx % CHART_COLORS.length];
+          const border = CHART_BORDERS[dsIdx % CHART_BORDERS.length];
+          return {
+            label: ds.label || `Series ${dsIdx + 1}`,
+            data: Array.isArray(ds.data) ? ds.data : [],
+            backgroundColor: isCircular
+              ? spec.labels.map((_, i) => CHART_COLORS[i % CHART_COLORS.length])
+              : color,
+            borderColor: isCircular
+              ? spec.labels.map((_, i) => CHART_BORDERS[i % CHART_BORDERS.length])
+              : border,
+            borderWidth: 2,
+            borderRadius: spec.type === "bar" ? 6 : 0,
+            tension: spec.type === "line" ? 0.3 : 0,
+          };
+        });
+
+        const wrapper = document.createElement("div");
+        wrapper.className = "chart-wrapper";
+        const canvas = document.createElement("canvas");
+        wrapper.appendChild(canvas);
+
+        const chartTitle = spec.title || "Data Chart";
+        const card = createVizCard(chartTitle, "Download PNG", () => {
+          const pngUrl = canvas.toDataURL("image/png");
+          const safeName = chartTitle.replace(/[^a-z0-9_-]/gi, "_").slice(0, 40) || `chart_${idx}`;
+          triggerDownload(pngUrl, `${safeName}.png`);
+        });
+        card.appendChild(wrapper);
+        preEl.replaceWith(card);
+
+        const isLight = getCurrentTheme() === "light";
+        const legendColor = isLight ? "#0f172a" : "#e2e8f0";
+        const tickColor = isLight ? "#475569" : "#cbd5e1";
+        const gridColor = isLight ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.08)";
+
+        const chartInstance = new Chart(canvas.getContext("2d"), {
+          type: spec.type,
+          data: { labels: spec.labels, datasets },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: {
+                labels: { color: legendColor, font: { size: 12 } },
+              },
+            },
+            scales: isCircular
+              ? {}
+              : {
+                  x: {
+                    ticks: { color: tickColor },
+                    grid: { color: gridColor },
+                  },
+                  y: {
+                    ticks: { color: tickColor },
+                    grid: { color: gridColor },
+                  },
+                },
+          },
+        });
+        activeCharts.push(chartInstance);
+      } catch (err) {
+        console.warn("Chart.js parse/render failed; keeping raw code fallback:", err);
+        preEl.classList.add("viz-fallback-code");
+      }
+    }
+  }
 }
 
 analyzeForm.addEventListener("submit", async (e) => {
@@ -315,6 +603,7 @@ function renderResult(result) {
   }
   metaPills.innerHTML = pills.join("");
   summaryContent.innerHTML = renderMarkdown(currentMarkdown);
+  renderVisualizations(summaryContent);
 
   // Keyframes gallery ONLY for video / youtube, or single image preview for image mode
   if (result.has_frames && result.frames && result.frames.length > 0) {
@@ -413,4 +702,14 @@ document.getElementById("downloadBtn").addEventListener("click", () => {
 lightboxClose.addEventListener("click", () => lightbox.classList.add("hidden"));
 lightbox.addEventListener("click", (e) => {
   if (e.target === lightbox) lightbox.classList.add("hidden");
+});
+
+// Cursor-following glow for all buttons (works on static & dynamic buttons)
+const GLOW_BTN_SELECTOR = ".tab, .primary-btn, .secondary-btn, .theme-toggle";
+document.addEventListener("pointermove", (e) => {
+  const btn = e.target.closest(GLOW_BTN_SELECTOR);
+  if (!btn) return;
+  const rect = btn.getBoundingClientRect();
+  btn.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+  btn.style.setProperty("--my", `${e.clientY - rect.top}px`);
 });

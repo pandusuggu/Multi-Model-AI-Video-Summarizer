@@ -34,24 +34,58 @@ def download_youtube_video(url: str, output_dir: Path) -> tuple[Path, dict[str, 
 
     output_dir.mkdir(parents=True, exist_ok=True)
     out_template = str(output_dir / "source_video.%(ext)s")
-    ydl_opts = {
-        "format": "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best",
+    base_opts: dict[str, Any] = {
         "outtmpl": out_template,
         "merge_output_format": "mp4",
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
+        "retries": 3,
+        "fragment_retries": 3,
     }
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        downloaded_path = Path(ydl.prepare_filename(info))
-        if downloaded_path.suffix.lower() != ".mp4":
-            mp4_candidate = downloaded_path.with_suffix(".mp4")
-            if mp4_candidate.exists():
-                downloaded_path = mp4_candidate
+    attempts: list[dict[str, Any]] = [
+        {
+            **base_opts,
+            "format": "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best",
+        },
+        {
+            **base_opts,
+            "format": "best[height<=720]/18/best",
+            "extractor_args": {"youtube": {"player_client": ["android_vr", "web"]}},
+        },
+    ]
 
-    if not downloaded_path.exists():
+    info: dict[str, Any] = {}
+    downloaded_path: Path | None = None
+    last_exc: Exception | None = None
+
+    for ydl_opts in attempts:
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                candidate = Path(ydl.prepare_filename(info))
+                if candidate.suffix.lower() != ".mp4":
+                    mp4_candidate = candidate.with_suffix(".mp4")
+                    if mp4_candidate.exists():
+                        candidate = mp4_candidate
+                downloaded_path = candidate
+                last_exc = None
+                break
+        except Exception as exc:
+            last_exc = exc
+            logger.warning("yt-dlp attempt failed (%s); trying fallback options.", exc)
+
+    if last_exc is not None:
+        msg = str(last_exc)
+        if "403" in msg:
+            raise RuntimeError(
+                "YouTube blocked the video download (HTTP 403 Forbidden). "
+                "Try another YouTube link or upload the video file directly."
+            ) from last_exc
+        raise RuntimeError(f"YouTube download failed: {msg}") from last_exc
+
+    if downloaded_path is None or not downloaded_path.exists():
         candidates = list(output_dir.glob("source_video.*"))
         if not candidates:
             raise RuntimeError("YouTube download finished but no video file was found.")
