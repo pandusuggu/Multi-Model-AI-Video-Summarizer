@@ -45,6 +45,10 @@ const imageFile = document.getElementById("imageFile");
 const imageDropzone = document.getElementById("imageDropzone");
 const imageFileLabel = document.getElementById("imageFileLabel");
 
+const audioFile = document.getElementById("audioFile");
+const audioDropzone = document.getElementById("audioDropzone");
+const audioFileLabel = document.getElementById("audioFileLabel");
+
 const youtubeUrl = document.getElementById("youtubeUrl");
 const textContent = document.getElementById("textContent");
 const wordCounter = document.getElementById("wordCounter");
@@ -165,6 +169,7 @@ function setupDropzone(dropzone, input, labelEl, defaultText) {
 setupDropzone(videoDropzone, videoFile, videoFileLabel, "Drag & drop a video here, or click to browse");
 setupDropzone(docDropzone, docFile, docFileLabel, "Drag & drop a document here, or click to browse");
 setupDropzone(imageDropzone, imageFile, imageFileLabel, "Drag & drop an image here, or click to browse");
+setupDropzone(audioDropzone, audioFile, audioFileLabel, "Drag & drop an audio file here, or click to browse");
 
 function showError(msg) {
   errorBox.textContent = msg;
@@ -523,6 +528,9 @@ analyzeForm.addEventListener("submit", async (e) => {
   } else if (activeType === "image") {
     if (!imageFile.files[0]) return showError("Please select an image file (JPG, PNG, WEBP, BMP, or GIF).");
     formData.append("file", imageFile.files[0]);
+  } else if (activeType === "audio") {
+    if (!audioFile.files[0]) return showError("Please select an audio file (MP3, WAV, M4A, OGG, FLAC, AAC, or WMA).");
+    formData.append("file", audioFile.files[0]);
   }
 
   analyzeBtn.disabled = true;

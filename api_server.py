@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
+
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -233,6 +236,51 @@ def _process_image_job(job_id: str, title: str, image_path: Path) -> None:
         _update_job(job_id, status="failed", progress=100, step="Failed", error=str(exc))
 
 
+def _process_audio_job(job_id: str, title: str, audio_path: Path) -> None:
+    """Process an uploaded audio file: transcribe speech and summarize."""
+    job_dir = config.OUTPUTS_DIR / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        _update_job(job_id, status="processing", progress=30, step="Transcribing speech audio (Whisper)...")
+        transcript_info = transcribe_audio(video_path=audio_path, work_dir=job_dir)
+        transcript_text = (transcript_info.get("text") or "").strip()
+        if not transcript_text:
+            raise RuntimeError(
+                transcript_info.get("note") or "No speech could be transcribed from the audio file."
+            )
+
+        meta: dict[str, Any] = {
+            "word_count": len(transcript_text.split()),
+            "language": transcript_info.get("language", "unknown"),
+        }
+
+        _update_job(job_id, progress=75, step="Generating model summary...")
+        summary_info = generate_summary(
+            mode="audio",
+            title=title,
+            text_content=transcript_text,
+            meta=meta,
+        )
+
+        result = {
+            "input_type": "audio",
+            "title": title,
+            "has_frames": False,
+            "frame_count": 0,
+            "frames": [],
+            "objects": [],
+            "transcript": transcript_text,
+            "transcript_note": transcript_info.get("note", ""),
+            "summary_markdown": summary_info["markdown"],
+            "provider": summary_info["provider"],
+            "meta": meta,
+        }
+        _update_job(job_id, status="completed", progress=100, step="Complete", result=result)
+    except Exception as exc:
+        logger.exception("Audio job %s failed: %s", job_id, exc)
+        _update_job(job_id, status="failed", progress=100, step="Failed", error=str(exc))
+
+
 @app.get("/")
 async def serve_index() -> FileResponse:
     index_path = config.UI_DIR / "index.html"
@@ -261,10 +309,10 @@ async def analyze(
     file: Optional[UploadFile] = File(None),
 ) -> dict[str, str]:
     input_type = input_type.strip().lower()
-    if input_type not in {"video", "youtube", "text", "document", "image"}:
+    if input_type not in {"video", "youtube", "audio", "text", "document", "image"}:
         raise HTTPException(
             status_code=400,
-            detail="Invalid input_type. Use video, youtube, text, document, or image.",
+            detail="Invalid input_type. Use video, youtube, audio, text, document, or image.",
         )
 
     clamped_frames = max(config.MIN_KEYFRAMES, min(config.MAX_KEYFRAMES, frame_count))
@@ -349,6 +397,27 @@ async def analyze(
             shutil.copyfileobj(file.file, out)
         executor.submit(
             _process_image_job,
+            job_id,
+            file.filename,
+            dest,
+        )
+    elif input_type == "audio":
+        if file is None or not file.filename:
+            raise HTTPException(
+                status_code=400,
+                detail="Please upload an audio file (MP3, WAV, M4A, OGG, FLAC, AAC, or WMA).",
+            )
+        ext = Path(file.filename).suffix.lower()
+        if ext not in config.ALLOWED_AUDIO_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported audio format '{ext}'. Allowed: {', '.join(sorted(config.ALLOWED_AUDIO_EXTENSIONS))}",
+            )
+        dest = job_dir / f"upload{ext}"
+        with dest.open("wb") as out:
+            shutil.copyfileobj(file.file, out)
+        executor.submit(
+            _process_audio_job,
             job_id,
             file.filename,
             dest,

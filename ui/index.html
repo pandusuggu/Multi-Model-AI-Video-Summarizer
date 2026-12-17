@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Multimodal Summarizer</title>
-  <link rel="stylesheet" href="/ui/styles.css?v=11" />
+  <link rel="stylesheet" href="/ui/styles.css?v=12" />
   <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 </head>
@@ -14,7 +14,7 @@
       <div class="brand">
         <div>
           <h1>Multimodal Summarizer</h1>
-          <p class="subtitle">Summarize Videos, YouTube URLs, Images, Text Paragraphs &amp; PDF/DOCX Documents</p>
+          <p class="subtitle">Summarize Videos, YouTube URLs, Audio, Images, Text Paragraphs &amp; PDF/DOCX Documents</p>
         </div>
       </div>
       <div class="header-right">
@@ -29,6 +29,7 @@
       <div class="tabs" role="tablist">
         <button class="tab active" data-type="video" role="tab">Video File</button>
         <button class="tab" data-type="youtube" role="tab">YouTube URL</button>
+        <button class="tab" data-type="audio" role="tab">Audio File</button>
         <button class="tab" data-type="image" role="tab">Image File</button>
         <button class="tab" data-type="text" role="tab">Text Paragraph</button>
         <button class="tab" data-type="document" role="tab">PDF / DOCX File</button>
@@ -87,6 +88,16 @@
             <div class="dropzone-icon">🖼️</div>
             <div class="dropzone-title" id="imageFileLabel">Drag &amp; drop an image here, or click to browse</div>
             <div class="dropzone-hint">Supports JPG, PNG, WEBP, BMP, GIF</div>
+          </label>
+        </div>
+
+        <!-- Audio Upload -->
+        <div class="tab-pane" id="pane-audio">
+          <label class="dropzone" id="audioDropzone">
+            <input type="file" id="audioFile" accept=".mp3,.wav,.m4a,.ogg,.flac,.aac,.wma" hidden />
+            <div class="dropzone-icon">🎵</div>
+            <div class="dropzone-title" id="audioFileLabel">Drag &amp; drop an audio file here, or click to browse</div>
+            <div class="dropzone-hint">Supports MP3, WAV, M4A, OGG, FLAC, AAC, WMA</div>
           </label>
         </div>
 
@@ -173,6 +184,6 @@
     <div id="lightboxCaption" class="lightbox-caption"></div>
   </div>
 
-  <script src="/ui/app.js?v=11"></script>
+  <script src="/ui/app.js?v=12"></script>
 </body>
 </html>
